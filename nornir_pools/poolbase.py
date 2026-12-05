@@ -419,3 +419,70 @@ class LocalThreadPoolBase(PoolBase, ABC):
 
         self.tasks.join()
         self.remove_finished_threads()
+
+
+class QueueWorker(threading.Thread, ABC):
+    """Daemon thread running entries from a pool's task queue until it sits idle.
+
+    The thread and process pools share this loop; a subclass only says how one entry
+    runs, in ``_execute``.
+    """
+
+    tasks: queue.Queue
+    deadthreadqueue: queue.Queue
+    shutdown_event: threading.Event
+    pool: LocalThreadPoolBase | None
+    queue_wait_time: float
+
+    def __init__(self,
+                 tasks: queue.Queue,
+                 deadthreadqueue: queue.Queue,
+                 shutdown_event: threading.Event,
+                 queue_wait_time: float | None,
+                 pool: LocalThreadPoolBase | None = None,
+                 **kwargs):
+        """Store the pool's queues and start the thread at once.
+
+        :param queue_wait_time: Seconds an idle worker waits for an entry before it
+            retires; ``None`` means 5.
+        :param pool: The owning pool. ``called_from_pool_worker`` reads it off the
+            current thread, and the worker reports task starts and finishes to it.
+        """
+        threading.Thread.__init__(self, **kwargs)
+        self.tasks = tasks
+        self.deadthreadqueue = deadthreadqueue
+        self.shutdown_event = shutdown_event
+        self.pool = pool
+        self.daemon = True
+        self.queue_wait_time = 5 if queue_wait_time is None else queue_wait_time
+        self.start()
+
+    def run(self) -> None:
+        """Run queued entries until none arrives for ``queue_wait_time``, then retire."""
+        while True:
+            # Get next task from the queue (blocks thread if queue is empty until entry arrives)
+            try:
+                entry = self.tasks.get(True, self.queue_wait_time)
+            except queue.Empty:
+                # Idle: retire whether or not the pool is shutting down. The pool reaps
+                # retired workers from deadthreadqueue and starts new ones as work arrives.
+                self.deadthreadqueue.put(self)
+                return
+
+            if self.pool is not None:
+                self.pool.mark_task_started()
+            try:
+                self._execute(entry)
+            finally:
+                if self.pool is not None:
+                    self.pool.mark_task_finished()
+
+            # Finish is marked before completion is signalled, so a wait() that returns
+            # never finds the task still counted in active_tasks.
+            entry.completed.set()
+            self.tasks.task_done()
+
+    @abstractmethod
+    def _execute(self, entry) -> None:
+        """Run one entry, storing its result or its exception on the entry."""
+        raise NotImplementedError()

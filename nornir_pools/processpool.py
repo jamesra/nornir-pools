@@ -1,11 +1,7 @@
 # threadpool.py
-import math
 import logging
-import queue
 import subprocess
 import sys
-import threading
-import time
 import traceback
 from typing import Any, Callable
 
@@ -88,129 +84,53 @@ class ProcessTask(task.TaskWithEvent):
         return self.stdoutdata
 
 
-class Worker(threading.Thread):
+class Worker(poolbase.QueueWorker):
     """Thread executing tasks from a given tasks queue"""
 
-    def __init__(self,
-                 tasks: queue.Queue,
-                 deadthreadqueue: queue.Queue,
-                 shutdown_event: threading.Event,
-                 queue_wait_time: float,
-                 pool: poolbase.LocalThreadPoolBase | None = None,
-                 **kwargs):
+    def _execute(self, entry) -> None:
+        """Run the task's shell command, storing its output, return code or exception.
 
-        threading.Thread.__init__(self, **kwargs)
-        self.tasks = tasks
-        self.deadthreadqueue = deadthreadqueue
-        self.shutdown_event = shutdown_event
-        self.pool = pool
-        self.daemon = True
-        self.queue_wait_time = queue_wait_time
-        # self.logger = logging.getLogger(__name__)
-        self.start()
+        Then print the queue depth when more work is waiting.
+        """
+        try:
+            if not isinstance(entry.cmd, str):
+                raise TypeError(
+                    f"ProcessPool Worker expected a shell command string, got {type(entry.cmd)!r}"
+                )
+            proc = subprocess.Popen(entry.cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, *entry.args,
+                                    **entry.kwargs)
+            stdout_bytes, stderr_bytes = proc.communicate()
+            entry.returned_value = (stdout_bytes, stderr_bytes)
+            entry.stdoutdata = stdout_bytes.decode('utf-8') if isinstance(stdout_bytes, bytes) else stdout_bytes
+            entry.stderrdata = stderr_bytes.decode('utf-8') if isinstance(stderr_bytes, bytes) else stderr_bytes
+            entry.returncode = proc.returncode
+            if entry.returncode != 0 and entry.exception is None:
+                entry.exception = subprocess.CalledProcessError(
+                    entry.returncode, entry.cmd, output=stdout_bytes, stderr=stderr_bytes)
+            entry.set_completion_time()
+            proc = None
 
-    def run(self):
-        # print notification
-        # logger = logging.getLogger(__name__ + '.Worker')
+        except Exception as e:
 
-        while True:
+            # inform operator of the name of the task throwing the exception
+            # also, intercept the traceback and send to stderr.write() to avoid interweaving of traceback lines from parallel threads
 
-            # Get next task from the queue (blocks thread if queue is empty until entry arrives)
+            error_message = "\n*** {0}\n{1}\n{2}\n".format(entry.name, entry.args, traceback.format_exc())
+            sys.stderr.write(error_message)
 
-            try:
-                entry = self.tasks.get(True,
-                                       self.queue_wait_time)  # Wait five seconds for a new entry in the queue and check if we should shutdown if nothing shows up
-            except queue.Empty:
-                # Check if we should kill the thread
-                if self.shutdown_event.is_set():
-                    # _sprint ("Queue Empty, exiting worker thread")
-                    self.deadthreadqueue.put(self)
-                    return
-                else:
-                    # logger.info("Thread #%d idle shutdown" % (self.ident))
-                    self.deadthreadqueue.put(self)
-                    return
+            entry.exception = e
 
-            # Record start time so we get a sense of performance
+            entry.stdoutdata = None
+            entry.returned_value = None
+            entry.returncode = -1
+            entry.stderrdata = None
+            entry.set_completion_time()
 
-            task_start_time = time.time()
-
-            # _sprint("+++ {0}".format(entry.name))
-            # logger.info("+++ {0}".format(entry.name))
-
-            # do it!
-
-            if self.pool is not None:
-                self.pool.mark_task_started()
-            try:
-                if not isinstance(entry.cmd, str):
-                    raise TypeError(
-                        f"ProcessPool Worker expected a shell command string, got {type(entry.cmd)!r}"
-                    )
-                proc = subprocess.Popen(entry.cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, *entry.args,
-                                        **entry.kwargs)
-                stdout_bytes, stderr_bytes = proc.communicate()
-                entry.returned_value = (stdout_bytes, stderr_bytes)
-                entry.stdoutdata = stdout_bytes.decode('utf-8') if isinstance(stdout_bytes, bytes) else stdout_bytes
-                entry.stderrdata = stderr_bytes.decode('utf-8') if isinstance(stderr_bytes, bytes) else stderr_bytes
-                entry.returncode = proc.returncode
-                if entry.returncode != 0 and entry.exception is None:
-                    entry.exception = subprocess.CalledProcessError(
-                        entry.returncode, entry.cmd, output=stdout_bytes, stderr=stderr_bytes)
-                entry.set_completion_time()
-                proc = None
-
-            except Exception as e:
-
-                # inform operator of the name of the task throwing the exception
-                # also, intercept the traceback and send to stderr.write() to avoid interweaving of traceback lines from parallel threads
-
-                error_message = "\n*** {0}\n{1}\n{2}\n".format(entry.name, entry.args, traceback.format_exc())
-                # logger.error(error_message)
-                sys.stderr.write(error_message)
-
-                entry.exception = e
-
-                entry.stdoutdata = None
-                entry.returned_value = None
-                entry.returncode = -1
-                entry.stderrdata = None
-                entry.set_completion_time()
-            finally:
-                if self.pool is not None:
-                    self.pool.mark_task_finished()
-
-            # calculate finishing time and mark task as completed
-
-            task_end_time = time.time()
-            t_delta = task_end_time - task_start_time
-
-            # mark the object event as completed
-
-            entry.completed.set()
-
-            # generate the time elapsed string for output
-
-            seconds = math.fmod(t_delta, 60)
-            seconds_str = "%02.5g" % seconds
-            time_str = str(time.strftime('%H:%M:', time.gmtime(t_delta))) + seconds_str
-
-            # print the completion notice with times aligned
-
-            time_position = 70
-            out_string = "--- {0}".format(entry.name)
-            out_string += " " * (time_position - len(out_string))
-            out_string += time_str
-            # logging.info(out_string)
-
-            #            _sprint (out_string)
-            JobsQueued = self.tasks.qsize()
-            if JobsQueued > 0:
-                JobQText = "Jobs Queued: " + str(self.tasks.qsize())
-                JobQText = ('\b' * 40) + JobQText + (' ' * (40 - len(JobQText)))
-                nornir_pools._PrintProgressUpdate(JobQText)
-
-            self.tasks.task_done()
+        JobsQueued = self.tasks.qsize()
+        if JobsQueued > 0:
+            JobQText = "Jobs Queued: " + str(self.tasks.qsize())
+            JobQText = ('\b' * 40) + JobQText + (' ' * (40 - len(JobQText)))
+            nornir_pools._PrintProgressUpdate(JobQText)
 
 
 class ProcessPool(poolbase.LocalThreadPoolBase):

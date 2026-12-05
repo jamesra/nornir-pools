@@ -6,8 +6,6 @@
 
 import math
 # import traceback
-import queue
-import threading
 import time
 from typing import Any, Callable
 
@@ -78,30 +76,8 @@ class ThreadTask(task.TaskWithEvent):
         return
 
 
-class Worker(threading.Thread):
+class Worker(poolbase.QueueWorker):
     """Thread executing tasks from a given tasks queue"""
-
-    def __init__(self,
-                 tasks: queue.Queue,
-                 deadthreadqueue: queue.Queue,
-                 shutdown_event: threading.Event,
-                 queue_wait_time: float,
-                 pool: poolbase.LocalThreadPoolBase | None = None,
-                 **kwargs):
-
-        threading.Thread.__init__(self, **kwargs)
-        self.tasks = tasks
-        self.deadthreadqueue = deadthreadqueue
-        self.shutdown_event = shutdown_event
-        self.pool = pool
-        self.daemon = True
-
-        if queue_wait_time is None:
-            queue_wait_time = 5
-
-        self.queue_wait_time = queue_wait_time
-        # self.logger = logging.getLogger(__name__)
-        self.start()
 
     @staticmethod
     def generate_elapsed_time_str(task_name: str, t_delta: float):
@@ -118,74 +94,21 @@ class Worker(threading.Thread):
 
         return out_string
 
-    def run(self):
+    def _execute(self, entry: ThreadTask) -> None:
+        """Call the task's function under the task's name, storing its result or exception.
 
-        while True:
-
-            # Get next task from the queue (blocks thread if queue is empty until entry arrives)
-            # Wait five seconds for a new entry in the queue and check if we should shutdown if nothing shows up
-            try:
-                entry = self.tasks.get(True,
-                                       self.queue_wait_time)  # type: ThreadTask
-
-            except queue.Empty:
-                # Check if we should kill the thread
-                if self.shutdown_event.is_set():
-                    # nornir_pools._sprint("Queue Empty, exiting worker thread")
-                    self.deadthreadqueue.put(self)
-                    return
-                else:
-                    self.deadthreadqueue.put(self)
-                    # nornir_pools._sprint("Thread #%d idle shutdown" % (self.ident))
-                    return
-
-            # Record start time so we get a sense of performance
-
-            # task_start_time = time.time()
-
-            # print notification
-
-            # self.logger.info("+++ {0}".format(entry.name))
-            # _sprint("+++ {0}".format(entry.name))
-            # _sprint("+")
-
-            # do it!
-
-            original_thread_name = self.name
-            self.name = entry.name
-
-            if self.pool is not None:
-                self.pool.mark_task_started()
-            try:
-
-                if len(entry.args) > 0 and len(entry.kwargs) > 0:
-                    entry.returned_value = entry.func(*entry.args, **entry.kwargs)
-                elif len(entry.args) > 0 and len(entry.kwargs) == 0:
-                    entry.returned_value = entry.func(*entry.args)
-                elif len(entry.args) == 0 and len(entry.kwargs) > 0:
-                    entry.returned_value = entry.func(**entry.kwargs)
-                else:
-                    entry.returned_value = entry.func()
-
-            except Exception as e:
-
-                # inform operator of the name of the task throwing the exception
-                # also, intercept the traceback and send to stderr.write() to avoid interweaving of traceback lines from parallel threads
-
-                entry.exception = e
-                # error_message = "\n*** {0}\n{1}\n".format(entry.name, traceback.format_exc())
-                # self.logger.error(error_message)
-                # sys.stderr.write(error_message)
-                pass
-            finally:
-                if self.pool is not None:
-                    self.pool.mark_task_finished()
-
-            # mark the object event as completed
-            entry.completed.set()
-
-            self.tasks.task_done()
-
+        The thread carries the task's name while the function runs, so log records from
+        inside the task name it; the worker's own name is restored afterwards.
+        """
+        original_thread_name = self.name
+        self.name = entry.name
+        try:
+            entry.returned_value = entry.func(*entry.args, **entry.kwargs)
+        except Exception as e:
+            # The exception is re-raised by the task's wait()/wait_return() on the caller's
+            # thread, so it is stored here rather than written out.
+            entry.exception = e
+        finally:
             self.name = original_thread_name
 
 
