@@ -184,6 +184,8 @@ max_windows_threads = 1024
 shared_lock = None  # Set only when a caller passes the_lock into init_pool_process (optional; unused in-tree).
 
 __thread_limit_warning_shown = False
+#: The MAX_PYTHON_THREADS limit last confirmed in the log, so each process says it once rather than once per pool.
+_max_python_threads_logged: int | None = None
 
 
 # The lock can be accessed from multiprocessthreadpool from the parent process as well
@@ -298,11 +300,13 @@ def ApplyOSThreadLimit(num_threads: int | None) -> int | None:
 
     if 'MAX_PYTHON_THREADS' in os.environ:
         environ_max_threads = int(os.environ['MAX_PYTHON_THREADS'])
-        if environ_max_threads > num_threads:
-            prettyoutput.Log(
-                f"Number of threads in pool limited to MAX_PYTHON_THREADS environment variable, (={num_threads} threads))")
-
-        num_threads = min(environ_max_threads, num_threads)
+        if environ_max_threads < num_threads:
+            global _max_python_threads_logged
+            if _max_python_threads_logged != environ_max_threads:
+                prettyoutput.Log(f"Pools limited to {environ_max_threads} threads by MAX_PYTHON_THREADS "
+                                 f"({num_threads} requested)")
+                _max_python_threads_logged = environ_max_threads
+            num_threads = environ_max_threads
 
     if os.name == 'nt':
         release = platform.release()
