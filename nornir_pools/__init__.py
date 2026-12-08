@@ -151,6 +151,7 @@ from typing import Any, ParamSpec, Protocol, TypeVar
 
 import nornir_pools.ipool as ipool
 import nornir_pools.local_machine_pool as local_machine_pool
+from nornir_pools import main_guard
 import nornir_pools.multiprocessthreadpool as multiprocessthreadpool
 import nornir_pools.poolbase as poolbase
 import nornir_pools.processpool as processpool
@@ -160,6 +161,7 @@ import nornir_pools.task as task
 import nornir_pools.threadpool as threadpool
 from nornir_pools.ipool import IPool
 from nornir_pools.instrumented_executor import InstrumentedThreadPoolExecutor
+from nornir_pools.main_guard import MissingMainGuardError as MissingMainGuardError
 from nornir_pools.shared_memory import get_or_create_shared_memory_manager
 from nornir_pools.task import Task
 from nornir_shared import misc as nornir_logging_misc
@@ -257,6 +259,7 @@ def CreateProcessPoolExecutor(max_workers: int,
     """
     if blas_threads is None:
         blas_threads = blas_threads_per_worker(max_workers)
+    main_guard.check_main_guard(None if mp_context is None else mp_context.get_start_method())
     return concurrent.futures.ProcessPoolExecutor(
         max_workers=max_workers, mp_context=mp_context, initializer=_executor_worker_init,
         initargs=(blas_threads, initializer, tuple(initargs)))

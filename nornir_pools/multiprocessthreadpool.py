@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable, Dict
 
 import nornir_pools
+import nornir_pools.main_guard
 import nornir_pools.task
 import nornir_shared.misc
 from nornir_shared import prettyoutput
@@ -347,6 +348,8 @@ class MultiprocessThreadPool(nornir_pools.poolbase.PoolBase):
     @property
     def tasks(self):
         if self._tasks is None:
+            # Before any worker starts: a worker that re-runs an unguarded script dies, and Pool respawns it forever.
+            nornir_pools.main_guard.check_main_guard()
             _ensure_repo_root_on_worker_pythonpath()
             log_queue = nornir_shared.misc.StartMultiprocessLoggingListener(level=logging.getLogger().getEffectiveLevel())
             self._tasks = NonDaemonPool(maxtasksperchild=self._maxtasksperchild, processes=self._num_processes,
@@ -530,11 +533,17 @@ class MultiprocessThreadPool(nornir_pools.poolbase.PoolBase):
         retval_task = MultiprocessThreadTask(name, None, *args, **kwargs)
         # Register before apply_async so a fast callback cannot race past _active_tasks.
         self._active_tasks[retval_task.task_id] = retval_task
-        retval_task.asyncresult = self.tasks.apply_async(func, args, kwargs,  # type: ignore[attr-defined]
-                                                         callback=self.callback_wrapper(retval_task.task_id,
-                                                                                        retval_task.callback),
-                                                         error_callback=self.callback_wrapper(retval_task.task_id,
-                                                                                              retval_task.callbackontaskfail))
+        try:
+            retval_task.asyncresult = self.tasks.apply_async(func, args, kwargs,  # type: ignore[attr-defined]
+                                                             callback=self.callback_wrapper(retval_task.task_id,
+                                                                                            retval_task.callback),
+                                                             error_callback=self.callback_wrapper(retval_task.task_id,
+                                                                                                  retval_task.callbackontaskfail))
+        except BaseException:
+            # A pool that could not start (MissingMainGuardError) left an entry no result can complete, and
+            # wait_completion (ClosePools at exit) then waited on it forever.
+            del self._active_tasks[retval_task.task_id]
+            raise
         if retval_task.asyncresult is None:
             del self._active_tasks[retval_task.task_id]
             raise ValueError("apply_async returned None instead of an asyncresult object")
