@@ -177,6 +177,13 @@ class SerialTask(Task):
         return True
 
     def wait(self):
+        """Raise what the function raised, as ThreadTask.wait and ProcessTask.wait do.
+
+        Returning silently here dropped the exception that add_task deferred (C13-B010) for every
+        caller that collects with wait(): ShadeCorrect then failed a bare assert with the cause lost.
+        """
+        if self._exception is not None:
+            raise self._exception
         return
 
     def wait_return(self):

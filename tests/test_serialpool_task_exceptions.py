@@ -20,6 +20,12 @@ class TestSerialPoolTaskExceptions(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Entire image is masked'):
             task.wait_return()
 
+    def test_exception_is_raised_from_wait(self):
+        """wait() raises too, as ThreadTask.wait and ProcessTask.wait do; it used to return silently."""
+        task = nornir_pools.GetGlobalSerialPool().add_task('fails', _fail, 'lost in wait')
+        with self.assertRaisesRegex(ValueError, 'lost in wait'):
+            task.wait()
+
     def test_later_tasks_still_run_after_a_failure(self):
         pool = nornir_pools.GetGlobalSerialPool()
         tasks = [pool.add_task('fails', _fail, 'x'), pool.add_task('ok', _double, 21)]
