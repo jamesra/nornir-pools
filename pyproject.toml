@@ -30,7 +30,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-test = ["nose"]
+test = ["pytest", "hypothesis"]
 
 [project.urls]
 Homepage = "https://github.com/jamesra/nornir-pools"
