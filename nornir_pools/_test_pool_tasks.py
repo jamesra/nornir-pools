@@ -61,11 +61,18 @@ def SquareTheNumber(num: float) -> float:
 
 
 def ReportBlasThreads(_: int) -> int:
-    """Largest BLAS/OpenMP thread pool this worker reports (threadpoolctl)."""
+    """Largest BLAS/OpenMP thread pool this worker reports (threadpoolctl).
+
+    Apple Accelerate (macOS NumPy wheels) is invisible to threadpoolctl; with no pool to report, return the
+    VECLIB_MAXIMUM_THREADS cap Accelerate reads instead, or 0 when it is unset.
+    """
     import numpy  # noqa: F401 - load the BLAS so threadpoolctl can see it
     from threadpoolctl import threadpool_info
 
-    return max((info['num_threads'] for info in threadpool_info()), default=0)
+    pools = [info['num_threads'] for info in threadpool_info()]
+    if pools:
+        return max(pools)
+    return int(os.environ.get('VECLIB_MAXIMUM_THREADS') or 0)
 
 
 def SetEnvironment(name: str, value: str) -> None:

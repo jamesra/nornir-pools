@@ -196,7 +196,8 @@ def IsParallelPythonAvailable():
     return __ParallelPythonAvailable
 
 BLAS_THREADS_ENV = 'NORNIR_POOL_BLAS_THREADS'
-_BLAS_THREAD_ENV_VARS = ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS')
+# VECLIB_MAXIMUM_THREADS caps Apple Accelerate (macOS NumPy wheels), which threadpoolctl cannot limit.
+_BLAS_THREAD_ENV_VARS = ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS')
 _blas_limiter = None
 
 
