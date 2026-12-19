@@ -86,13 +86,11 @@ stages and recreates thread pools at stage boundaries instead.
    Classifies a pool for selective wait/shutdown helpers.  ``THREAD`` pools are
    in-process; ``PROCESS`` pools use separate worker processes.
 
-.. autofunction:: WaitOnAllPools
-.. autofunction:: WaitOnThreadPools
-.. autofunction:: WaitOnProcessPools
-.. autofunction:: CloseThreadPools
-.. autofunction:: CloseProcessPools
-.. autofunction:: ReleaseStagePools
-.. autofunction:: ClosePools
+Lifecycle helpers (documented with the module's members):
+
+* Wait: :func:`WaitOnAllPools`, :func:`WaitOnThreadPools`, :func:`WaitOnProcessPools`
+* Close: :func:`CloseThreadPools`, :func:`CloseProcessPools`, :func:`ClosePools`
+* Stage boundary: :func:`ReleaseStagePools`
 
 Stage boundaries (recommended)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
