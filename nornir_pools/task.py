@@ -70,7 +70,7 @@ class Task(ABC):
 
         Held weakly: a task object outliving its pool must not keep the pool, and its
         worker threads, alive. Set by the creating pool rather than passed to __init__,
-        because *args/**kwargs there belong to the task's function.
+        because ``*args``/``**kwargs`` there belong to the task's function.
 
         Knowing the owning pool is what lets a blocking wait notice that it is running on
         one of that same pool's workers, which starves the worker the awaited task needs.

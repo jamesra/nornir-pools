@@ -989,7 +989,7 @@ def aggregate_profiler_data(output_path):
 
 
 def MergeProfilerStats(root_output_dir: str, profile_dir: str, pool_name: str):
-    """Called by atexit.  Merges all *.profile files in the profile_dir into a single .profile file"""
+    """Called by atexit.  Merges all ``*.profile`` files in the profile_dir into a single .profile file"""
     profile_files = glob.glob(os.path.join(profile_dir, "**", "*.pstats"), recursive=True)
 
     if len(profile_files) == 0:
