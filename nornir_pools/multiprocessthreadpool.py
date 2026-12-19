@@ -355,7 +355,7 @@ class MultiprocessThreadPool(nornir_pools.poolbase.PoolBase):
             self._tasks = NonDaemonPool(maxtasksperchild=self._maxtasksperchild, processes=self._num_processes,
                                         initializer=nornir_pools.init_pool_process,
                                         initargs=(log_queue, logging.getLogger().getEffectiveLevel(), None,
-                                                  self._blas_threads))
+                                                  self._blas_threads, nornir_pools.worker_init_hooks()))
 
         return self._tasks
 

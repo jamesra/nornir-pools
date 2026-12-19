@@ -83,3 +83,11 @@ def SetEnvironment(name: str, value: str) -> None:
 def GetEnvironment(name: str) -> str | None:
     """Return one environment variable as the worker sees it."""
     return os.environ.get(name)
+
+
+WORKER_INIT_HOOK_ENV = 'NORNIR_TEST_WORKER_INIT_HOOK'
+
+
+def MarkWorkerInitHookRan() -> None:
+    """Worker-init hook for tests: set ``WORKER_INIT_HOOK_ENV`` to ``1``."""
+    os.environ[WORKER_INIT_HOOK_ENV] = '1'

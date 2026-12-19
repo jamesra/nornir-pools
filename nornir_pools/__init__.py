@@ -266,11 +266,38 @@ def CreateProcessPoolExecutor(max_workers: int,
         initargs=(blas_threads, initializer, tuple(initargs)))
 
 
-def init_pool_process(logging_queue=None, logging_level=None, the_lock=None, blas_threads=None):
-    """Worker initializer: configure queue logging, cap BLAS threads, and force NumPy in workers.
+#: Functions :func:`init_pool_process` runs in every worker, registered by higher packages
+#: through :func:`register_worker_init` (docs/decisions/0001-pools-worker-init-hook.md).
+_worker_init_hooks: list[Callable[[], None]] = []
+
+
+def register_worker_init(hook: Callable[[], None]) -> None:
+    """Run *hook* in every process-pool worker :func:`init_pool_process` starts.
+
+    For packages above nornir_pools that must configure workers, such as
+    nornir_imageregistration forcing NumPy in workers. *hook* must be a module-level
+    function: pools pickle it by reference into spawn and forkserver workers, which
+    imports its module there. Registering the same function again changes nothing.
+    """
+    if hook not in _worker_init_hooks:
+        _worker_init_hooks.append(hook)
+
+
+def worker_init_hooks() -> tuple[Callable[[], None], ...]:
+    """The registered worker-init hooks, to pass to :func:`init_pool_process` as ``init_hooks``."""
+    return tuple(_worker_init_hooks)
+
+
+def init_pool_process(logging_queue=None, logging_level=None, the_lock=None, blas_threads=None,
+                      init_hooks: Iterable[Callable[[], None]] = ()):
+    """Worker initializer: configure queue logging, cap BLAS threads, and run the worker-init hooks.
 
     Optional ``the_lock`` sets ``shared_lock`` (legacy API). ``blas_threads`` is
-    normally :func:`blas_threads_per_worker` of the pool size.
+    normally :func:`blas_threads_per_worker` of the pool size. ``init_hooks`` is the
+    parent's :func:`worker_init_hooks`: a spawned worker starts with an empty registry,
+    and unpickling the hooks imports the modules that register them. Hooks registered in
+    this process (inherited by a forked worker, or by a forkserver's preloaded modules)
+    run too, each once.
     """
     global shared_lock
     shared_lock = the_lock
@@ -279,16 +306,10 @@ def init_pool_process(logging_queue=None, logging_level=None, the_lock=None, bla
     limit_blas_threads(blas_threads)
 
     # Forked workers inherit the parent's active backend without re-running module
-    # import, so a GPU parent leaves them on CuPy and tile work would initialize CUDA
-    # inside a forked child. Imported here rather than at module scope because
-    # nornir_pools sits below nornir_imageregistration and must keep working when it is
-    # not installed. The call is a no-op in the main process.
-    try:
-        from nornir_imageregistration.computational_lib import ConfigureForkPoolWorker
-    except ImportError:
-        return
-
-    ConfigureForkPoolWorker()
+    # import, so a GPU parent would leave them on CuPy; nornir_imageregistration
+    # registers the hook that forces NumPy. Hooks are no-ops in the main process.
+    for hook in dict.fromkeys((*init_hooks, *_worker_init_hooks)):
+        hook()
 
 
 def ApplyOSThreadLimit(num_threads: int | None) -> int | None:
