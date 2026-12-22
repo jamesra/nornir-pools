@@ -6,6 +6,8 @@ import weakref
 from abc import ABC, abstractmethod
 from typing import Any
 
+#: Console column where a finished task's elapsed time starts in "--- <name>   <time>" lines. Chosen by eye.
+ELAPSED_TIME_COLUMN = 70
 
 class Task(ABC):
     """
@@ -87,7 +89,7 @@ class Task(ABC):
             self.task_end_time = time.monotonic()
 
     def __str__(self):
-        time_position = 70
+        time_position = ELAPSED_TIME_COLUMN
         time_str = self.elapsed_time_str
         out_string = "--- {0}".format(self.name)
         pad = time_position - len(out_string)

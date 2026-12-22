@@ -179,6 +179,9 @@ except ImportError:
 
 dictKnownPools = {}
 
+#: Pool size cap on Windows releases other than 11 (ApplyOSThreadLimit). PROVISIONAL: the log message calls it the
+#: Windows handle limit, but no source is recorded; settle from the documented per-process wait/handle limit of the
+#: pool type that applies it.
 max_windows_threads = 1024
 
 shared_lock = None  # Set only when a caller passes the_lock into init_pool_process (optional; unused in-tree).
@@ -825,13 +828,18 @@ def __EclipseConsoleWriteError(s: str, newline: bool = False):
     sys.stderr.write(es)
 
 
+#: Least seconds between progress lines on the Eclipse console, which cannot overwrite a line in place.
+#: PROVISIONAL: no recorded source; a console refresh rate chosen without a measurement.
+_ECLIPSE_PROGRESS_MIN_INTERVAL_S = 10
+
+
 def __PrintProgressUpdateEclipse(s: str):
     global __LastConsoleWrite
 
     now = datetime.datetime.now(datetime.UTC)
     delta = now - __LastConsoleWrite
 
-    if delta.seconds < 10:
+    if delta.seconds < _ECLIPSE_PROGRESS_MIN_INTERVAL_S:
         return
 
     __EclipseConsoleWrite(s, newline=True)

@@ -82,7 +82,7 @@ class Worker(poolbase.QueueWorker):
     @staticmethod
     def generate_elapsed_time_str(task_name: str, t_delta: float):
         '''Generate a string describing how long a task took to complete'''
-        time_position = 70
+        time_position = task.ELAPSED_TIME_COLUMN
 
         seconds = math.fmod(t_delta, 60)
         seconds_str = "%02.5g" % seconds

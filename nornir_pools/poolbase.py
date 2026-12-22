@@ -10,6 +10,13 @@ from abc import ABC, abstractmethod
 import nornir_pools
 from nornir_pools.ipool import IPool
 
+#: Least seconds between console job-count reports. Bounds how often worker threads contend for the console
+#: lock to print (nornir-pools 65705f0, 2019: per-job console writes slowed pools down).
+_JOB_REPORT_INTERVAL_SECONDS = 10.0
+
+#: Columns of the "Jobs Queued: N" console line, which backspaces over its previous copy. Chosen by eye.
+JOB_COUNT_TEXT_WIDTH = 40
+
 
 class PoolBase(IPool):
     '''
@@ -50,9 +57,10 @@ class PoolBase(IPool):
         self._logger = None
         self._name = kwargs.get('name', None)
         self._last_job_report_time = time.time()
-        self.job_report_interval_in_seconds = kwargs.get("job_report_interval", 10.0)
+        self.job_report_interval_in_seconds = kwargs.get("job_report_interval", _JOB_REPORT_INTERVAL_SECONDS)
         self._last_num_active_tasks = 0
-        self._mqtt_report_interval_in_seconds = float(kwargs.get("mqtt_job_report_interval", 0.75))
+        # None: nornir_shared.pool_load's own default interval, defined there once.
+        self._mqtt_report_interval_in_seconds = kwargs.get("mqtt_job_report_interval")
 
     def TryReportActiveTaskCount(self):
         '''
@@ -76,17 +84,18 @@ class PoolBase(IPool):
             from nornir_shared.pool_load import report_pool_load
         except ImportError:
             return
+        interval = self._mqtt_report_interval_in_seconds
         report_pool_load(
             self.name,
             queued=self.queued_tasks,
             active=self.active_tasks,
             max_workers=self.max_workers,
-            interval_s=self._mqtt_report_interval_in_seconds,
+            **({} if interval is None else {'interval_s': float(interval)}),
         )
 
     def PrintActiveTaskCount(self):
         JobQText = "Jobs Queued: " + str(self.num_active_tasks)
-        JobQText = ('\b' * 40) + JobQText + ('.' * (40 - len(JobQText)))
+        JobQText = ('\b' * JOB_COUNT_TEXT_WIDTH) + JobQText + ('.' * (JOB_COUNT_TEXT_WIDTH - len(JobQText)))
         nornir_pools._PrintProgressUpdate(JobQText)
         return
 
@@ -107,6 +116,11 @@ _QUEUE_FULL_WARN_SECONDS = 30.0
 #: when a pool is used this way throughout a run. The deadlock escalation below ignores
 #: this interval.
 _NESTED_WAIT_WARN_INTERVAL_SECONDS = 60.0
+
+#: Seconds an idle QueueWorker waits for an entry before it retires, when its pool gives no
+#: WorkerCheckInterval. PROVISIONAL: no recorded source; ThreadPool and ProcessPool always pass
+#: their own interval, so measure idle-thread churn against start-up cost before relying on it.
+_DEFAULT_QUEUE_WAIT_SECONDS = 5
 
 
 class LocalThreadPoolBase(PoolBase, ABC):
@@ -454,7 +468,7 @@ class QueueWorker(threading.Thread, ABC):
         self.shutdown_event = shutdown_event
         self.pool = pool
         self.daemon = True
-        self.queue_wait_time = 5 if queue_wait_time is None else queue_wait_time
+        self.queue_wait_time = _DEFAULT_QUEUE_WAIT_SECONDS if queue_wait_time is None else queue_wait_time
         self.start()
 
     def run(self) -> None:

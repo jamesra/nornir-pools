@@ -28,6 +28,10 @@ except ImportError:
     #: only building a server needs ``pp``.
     ParallelPythonAvailable = False
 
+#: Seconds a new cluster server waits for other Parallel Python servers to answer its broadcast.
+#: PROVISIONAL: no recorded source; settle by timing server discovery on the cluster network.
+_SERVER_DISCOVERY_WAIT_S = 3
+
 NextGroupName = 0
 _JobCountLock = threading.Lock()
 ActiveJobCount = 0
@@ -48,7 +52,8 @@ def DecrementActiveJobCount():
 def PrintJobsCount():
     global ActiveJobCount
     JobQText = "Jobs Queued: " + str(ActiveJobCount)
-    JobQText = ('\b' * 40) + JobQText + (' ' * (40 - len(JobQText)))
+    width = poolbase.JOB_COUNT_TEXT_WIDTH
+    JobQText = ('\b' * width) + JobQText + (' ' * (width - len(JobQText)))
     nornir_pools._PrintProgressUpdate(JobQText)
 
 
@@ -257,7 +262,7 @@ class ParallelPythonProcess_Pool(poolbase.PoolBase):
 
             self._server = pp.Server(ppservers=("*",))
             nornir_pools._pprint("Creating server pool, wait three seconds for other servers to respond")
-            time.sleep(3)
+            time.sleep(_SERVER_DISCOVERY_WAIT_S)
 
             self._server.print_stats()
 

@@ -129,7 +129,8 @@ class Worker(poolbase.QueueWorker):
         JobsQueued = self.tasks.qsize()
         if JobsQueued > 0:
             JobQText = "Jobs Queued: " + str(self.tasks.qsize())
-            JobQText = ('\b' * 40) + JobQText + (' ' * (40 - len(JobQText)))
+            width = poolbase.JOB_COUNT_TEXT_WIDTH
+            JobQText = ('\b' * width) + JobQText + (' ' * (width - len(JobQText)))
             nornir_pools._PrintProgressUpdate(JobQText)
 
 
